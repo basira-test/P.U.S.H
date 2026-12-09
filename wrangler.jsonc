@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "push-palestine-students-hub",
+  "name": "p-u-s-h",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-12-09",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
@@ -11,7 +11,7 @@
   "services": [
     {
       "binding": "WORKER_SELF_REFERENCE",
-      "service": "push-palestine-students-hub"
+      "service": "p-u-s-h"
     }
   ],
   "observability": {
