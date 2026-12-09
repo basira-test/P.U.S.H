@@ -7,10 +7,16 @@ node_modules
 .next
 out
 
+# cloudflare / open-next
+.open-next
+.wrangler
+
 # env files (never commit secrets)
 .env
 .env.local
 .env.*.local
+.dev.vars
+.dev.vars.*
 
 # misc
 .DS_Store

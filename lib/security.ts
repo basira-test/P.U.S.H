@@ -35,8 +35,8 @@ export function sanitizeFilterTerm(raw: unknown, maxLength = 80): string {
 /** عنوان IP للعميل: نفضّل ترويسات المنصة الموثوقة على X-Forwarded-For القابلة للتزوير. */
 export function getClientIp(req: NextRequest): string {
   const direct =
-    req.headers.get("x-vercel-forwarded-for") ||
     req.headers.get("cf-connecting-ip") ||
+    req.headers.get("x-vercel-forwarded-for") ||
     req.headers.get("x-real-ip");
   if (direct) return direct.split(",")[0]!.trim().slice(0, 64);
   const fwd = req.headers.get("x-forwarded-for");

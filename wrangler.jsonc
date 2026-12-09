@@ -1,0 +1,32 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "push-palestine-students-hub",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-09",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "push-palestine-students-hub"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  },
+  "upload_source_maps": true,
+  // يحفظ المتغيرات والأسرار المضبوطة من لوحة تحكم Cloudflare عند كل نشر
+  "keep_vars": true
+
+  // اختياري: فعّل هذا القسم إذا أردت تخزين كاش ISR في Cloudflare R2
+  // (يتطلب تفعيل R2 في حسابك وإنشاء Bucket بالاسم أدناه)
+  // "r2_buckets": [
+  //   {
+  //     "binding": "NEXT_INC_CACHE_R2_BUCKET",
+  //     "bucket_name": "push-next-inc-cache"
+  //   }
+  // ]
+}

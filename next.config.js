@@ -39,6 +39,8 @@ const nextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   images: {
+    // تعطيل محسن الصور المدمج لأن Cloudflare Workers لا يشغّل sharp محليًا بدون Cloudflare Images
+    unoptimized: true,
     remotePatterns: [
       { protocol: "https", hostname: "img.youtube.com" },
       { protocol: "https", hostname: "i.ytimg.com" },
@@ -67,3 +69,10 @@ const nextConfig = {
 };
 
 module.exports = nextConfig;
+
+// تفعيل محاكاة بيئة Cloudflare أثناء التطوير المحلي (next dev)
+if (process.env.NODE_ENV === "development") {
+  import("@opennextjs/cloudflare")
+    .then(({ initOpenNextCloudflareForDev }) => initOpenNextCloudflareForDev())
+    .catch(() => {});
+}
