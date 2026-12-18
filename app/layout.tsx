@@ -22,8 +22,10 @@ const tajawal = Tajawal({
   display: "swap",
 });
 
+const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://p-u-s-h-pal.com").replace(/\/+$/, "");
+
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://p-u-s-h-liard.vercel.app"),
+  metadataBase: new URL(SITE_URL),
   verification: { google: "7TKK7d9zp1X964_lYcfsgYxzMDz4d1jNrNLqbgq4MYo" },
   title: { default: "PUSH | مكتبة طلاب الجامعات الفلسطينية", template: "%s | PUSH" },
   description:
@@ -36,6 +38,15 @@ export const metadata: Metadata = {
     "مساقات جامعية",
     "مكتبة طلابية",
   ],
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "48x48", type: "image/x-icon" },
+      { url: "/icon-48.png", sizes: "48x48", type: "image/png" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    shortcut: "/favicon.ico",
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
   openGraph: {
     title: "PUSH | مكتبة طلاب الجامعات الفلسطينية",
     description: "ملخصات جامعية وامتحانات سابقة ومواد تعليمية مجانية، مرتبة حسب الجامعة والمساق.",
@@ -52,10 +63,32 @@ export const metadata: Metadata = {
   },
 };
 
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      name: "PUSH",
+      alternateName: "مكتبة طلاب الجامعات الفلسطينية",
+      url: SITE_URL,
+    },
+    {
+      "@type": "Organization",
+      name: "PUSH",
+      url: SITE_URL,
+      logo: `${SITE_URL}/icon-192.png`,
+    },
+  ],
+};
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ar" dir="rtl" className={`${amiri.variable} ${tajawal.variable}`}>
       <body className="font-body">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
         <AuthProvider>
           <div id="app-shell">
             <Header />

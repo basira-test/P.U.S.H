@@ -19,7 +19,7 @@ async function getSitemapMaterials() {
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://p-u-s-h-liard.vercel.app").replace(
+  const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://p-u-s-h-pal.com").replace(
     /\/+$/,
     ""
   );
