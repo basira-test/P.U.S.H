@@ -2,7 +2,7 @@
 
 منصة طلابية تجمع الملخصات والامتحانات والملفات وفيديوهات الشرح لطلاب الجامعات الفلسطينية، مع حسابات Google ومساهمات تتم مراجعتها قبل النشر.
 
-## التقنية : 
+## التقنية  : 
 
 - Next.js 14 (App Router) + TypeScript + Tailwind CSS
 - Supabase Auth (PKCE Flow) + PostgreSQL + Row Level Security
