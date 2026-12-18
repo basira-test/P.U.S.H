@@ -46,6 +46,7 @@ export default async function UniversitiesPage() {
             <Link
               key={u.id}
               href={`/universities/${u.id}`}
+              prefetch={false}
               className="group flex items-center justify-between rounded-3xl border border-olive/10 bg-white p-5 shadow-card transition hover:-translate-y-1 hover:border-gold/40 hover:shadow-soft"
             >
               <span className="flex items-center gap-4">

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { searchDoctors } from "@/lib/data";
 import DoctorFilters from "@/components/DoctorFilters";
+import DoctorGrid from "@/components/DoctorGrid";
 
 export const revalidate = 120;
 
@@ -52,6 +53,7 @@ export default async function DoctorsPage({ searchParams: searchParamsPromise }:
             </div>
             <Link
               href="/doctors/submit"
+              prefetch={false}
               className="inline-flex shrink-0 rounded-full bg-clay px-5 py-3 text-sm font-black text-parchment shadow-card transition hover:-translate-y-0.5"
             >
               + إضافة معلومات دكتور
@@ -83,63 +85,7 @@ export default async function DoctorsPage({ searchParams: searchParamsPromise }:
           </div>
         )}
 
-        <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {doctors.map((d) => (
-            <article
-              key={d.id}
-              className="flex flex-col rounded-[26px] border border-olive/10 bg-white p-6 shadow-card"
-            >
-              <div className="flex items-start justify-between">
-                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-olive/7 text-xl text-olive-dark">
-                  👤
-                </span>
-              </div>
-              <h2 className="mt-4 font-display text-xl font-bold text-olive-dark">{d.full_name}</h2>
-              <p className="mt-1 text-xs font-bold text-ink/45">{d.university_name}</p>
-
-              <div className="mt-4 space-y-2 text-sm text-ink/65">
-                <p className="flex items-center gap-2">
-                  <span className="text-ink/35">✉</span>
-                  <a
-                    href={`mailto:${d.email}`}
-                    className="break-all hover:text-clay hover:underline"
-                  >
-                    {d.email}
-                  </a>
-                </p>
-                {d.office_location && (
-                  <p className="flex items-center gap-2">
-                    <span className="text-ink/35">⌂</span> {d.office_location}
-                  </p>
-                )}
-              </div>
-
-              {d.courses.length > 0 && (
-                <div className="mt-4 flex flex-wrap gap-1.5">
-                  {d.courses.map((c, i) => (
-                    <Link
-                      key={i}
-                      href={`/browse?university=${d.university_id}&q=${encodeURIComponent(c)}`}
-                      title={`ابحث عن مواد مساق ${c}`}
-                      className="rounded-full bg-olive/6 px-3 py-1 text-xs font-bold text-olive-dark transition hover:bg-olive hover:text-parchment"
-                    >
-                      {c}
-                    </Link>
-                  ))}
-                </div>
-              )}
-
-              <div className="mt-auto pt-5">
-                <Link
-                  href={`/doctors/submit?edit=${d.id}`}
-                  className="inline-block text-xs font-bold text-clay hover:underline"
-                >
-                  تعديل هذه المعلومات ←
-                </Link>
-              </div>
-            </article>
-          ))}
-        </div>
+        {doctors.length > 0 && <DoctorGrid doctors={doctors} />}
       </div>
     </div>
   );

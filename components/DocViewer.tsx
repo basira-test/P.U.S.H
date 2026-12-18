@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import type { Material } from "@/lib/types";
 
 interface DocViewerProps {
@@ -9,6 +9,8 @@ interface DocViewerProps {
 }
 
 export default function DocViewer({ material, className = "" }: DocViewerProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [inView, setInView] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [metaResolved, setMetaResolved] = useState(false);
@@ -19,17 +21,34 @@ export default function DocViewer({ material, className = "" }: DocViewerProps) 
   const [mimeType, setMimeType] = useState<string | null>(null);
   const [slowLoad, setSlowLoad] = useState(false);
 
-  // نستعلم دائماً من السيرفر (/api/dl/[id]?mode=meta) للتحقق من وجود الملف،
-  // وفك روابط المجلدات الفرعية، وتطبيق صلاحية القراءة العامة (ensureFilePublicReader) قبل عرض المعاينة
+  // التحميل الكسول: لا نبدأ بجلب بيانات المعاينة أو إطار Drive إلا عند اقتراب العارض من شاشة المستخدم
   useEffect(() => {
-    if (!material.id) return;
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "200px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!inView || !material.id) return;
 
     let cancelled = false;
     setIsLoading(true);
     setMetaResolved(false);
     setErrorMsg(null);
 
-    // نتيجة meta ثابتة عمليًا لبضع دقائق: نخزّنها في sessionStorage فلا يُستدعى السيرفر/Drive عند كل رجوع لنفس المادة.
     const cacheKey = `push-meta:${material.id}`;
     let cachedMeta: unknown = null;
     try {
@@ -86,9 +105,8 @@ export default function DocViewer({ material, className = "" }: DocViewerProps) 
     return () => {
       cancelled = true;
     };
-  }, [material.id, material.drive_link]);
+  }, [inView, material.id, material.drive_link]);
 
-  // إغلاق وضع ملء الشاشة عند الضغط على ESC
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && isFullscreen) {
@@ -99,12 +117,9 @@ export default function DocViewer({ material, className = "" }: DocViewerProps) 
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isFullscreen]);
 
-  // البث المباشر يعرض داخل المتصفح PDF والصور فقط؛ باقي الأنواع (Word/PowerPoint...) تُنزَّل كمرفق،
-  // فلا نعرض زر البث لها ونكتفي بعارض Drive.
   const canStream = Boolean(streamUrl) && /^(application\/pdf|image\/(png|jpe?g|webp|gif))$/i.test(mimeType ?? "");
   const activeIframeSrc = useDirectStream && canStream ? streamUrl : previewUrl;
 
-  // عارض Drive قد لا يطلق حدث التحميل (حظر ملفات تعريف الارتباط): ننهي الدوّار ونقترح البديل
   useEffect(() => {
     setSlowLoad(false);
     if (!activeIframeSrc) return;
@@ -117,13 +132,13 @@ export default function DocViewer({ material, className = "" }: DocViewerProps) 
 
   return (
     <div
+      ref={containerRef}
       className={`group/viewer relative transition-all duration-300 ${
         isFullscreen
           ? "fixed inset-0 z-50 flex h-screen w-screen flex-col bg-slate-950 p-2 sm:p-4"
           : `flex flex-col rounded-3xl border border-olive/15 bg-white shadow-soft ${className}`
       }`}
     >
-      {/* شريط أدوات المعاينة داخل الموقع */}
       <div
         className={`flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:px-6 ${
           isFullscreen
@@ -198,7 +213,6 @@ export default function DocViewer({ material, className = "" }: DocViewerProps) 
         </div>
       </div>
 
-      {/* منطقة عرض المستند داخل الموقع */}
       <div
         className={`relative flex-1 overflow-hidden bg-[#f2efe9] ${
           isFullscreen ? "rounded-xl" : "rounded-b-3xl"
@@ -228,7 +242,6 @@ export default function DocViewer({ material, className = "" }: DocViewerProps) 
           metaResolved &&
           activeIframeSrc && (
             <>
-              {/* حاجز شفاف أعلى زاوية العارض لمنع زر الفتح الخارجي (Pop-out) الداخلي الخاص بـ Google Drive */}
               <div
                 aria-hidden="true"
                 className="absolute right-0 top-0 z-20 h-14 w-16"
@@ -239,13 +252,13 @@ export default function DocViewer({ material, className = "" }: DocViewerProps) 
                 key={activeIframeSrc}
                 title={material.title_ar}
                 src={activeIframeSrc}
+                loading="lazy"
                 onLoad={() => {
                   setIsLoading(false);
                   setSlowLoad(false);
                 }}
                 className="h-full min-h-[620px] w-full border-0"
                 allow="autoplay; fullscreen"
-                // عارض PDF في كروم لا يعمل داخل iframe بخاصية sandbox، والبث المباشر يقتصر على PDF/صور فقط
                 sandbox={useDirectStream && canStream ? undefined : "allow-scripts allow-same-origin"}
               />
             </>

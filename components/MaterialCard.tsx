@@ -16,7 +16,7 @@ export default function MaterialCard({ material }: { material: Material }) {
 
   return (
     <div className="group relative flex h-full flex-col overflow-hidden rounded-[26px] border border-olive/10 bg-white shadow-card transition duration-300 hover:-translate-y-1.5 hover:border-gold/40 hover:shadow-soft">
-      <Link href={`/material/${material.id}`} className="flex flex-1 flex-col">
+      <Link href={`/material/${material.id}`} prefetch={false} className="flex flex-1 flex-col">
         {/* صورة مصغرة أو رمز النوع */}
         <div className="relative aspect-video-box overflow-hidden bg-olive-dark">
           {video && material.youtube_id ? (
@@ -26,6 +26,7 @@ export default function MaterialCard({ material }: { material: Material }) {
                 alt=""
                 fill
                 unoptimized
+                loading="lazy"
                 sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 340px"
                 className="object-cover opacity-90 transition duration-500 group-hover:scale-105 group-hover:opacity-100"
               />
