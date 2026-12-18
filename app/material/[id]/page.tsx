@@ -13,7 +13,7 @@ import { MATERIAL_TYPE_LABELS, SEMESTER_LABELS } from "@/lib/types";
 import { formatBytes, formatMimeLabel } from "@/lib/uploadLimits";
 import { youtubeThumb } from "@/lib/youtube";
 
-export const revalidate = 30;
+export const revalidate = 120;
 
 // generateMetadata والصفحة كانا يستدعيان نفس الاستعلام مرتين لكل عرض؛ cache تدمجهما في استعلام واحد.
 const getMaterial = cache(getMaterialById);

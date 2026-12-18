@@ -15,7 +15,7 @@ import {
 const cachedGetUniversityById = cache(getUniversityById);
 const cachedGetCourseById = cache(getCourseById);
 
-export const revalidate = 30;
+export const revalidate = 180;
 
 export async function generateMetadata({
   params,

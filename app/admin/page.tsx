@@ -1,24 +1,49 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import AuthGate, { logoutAdmin } from "./AuthGate";
-import UniversityDirectoryTab from "./components/UniversityDirectoryTab";
-import SubmissionsTab from "./components/SubmissionsTab";
-import DoctorSubmissionsTab from "./components/DoctorSubmissionsTab";
-import MembersTab from "./components/MembersTab";
-import ActivityLogTab from "./components/ActivityLogTab";
-import ReportsTab from "./components/ReportsTab";
 import OverviewTab, { type AdminTabKey } from "./components/OverviewTab";
 import { authFetch } from "@/lib/authFetch";
 import { useAuth } from "@/components/AuthProvider";
 import { roleLabel } from "@/lib/roles";
-import { formatBytes } from "@/lib/uploadLimits";
 import type { DriveQuotaInfo } from "@/lib/types";
+
+function TabSkeleton() {
+  return (
+    <div className="mt-5 space-y-4 rounded-[28px] border border-olive/10 bg-white p-6 shadow-card">
+      <div className="h-6 w-48 animate-pulse rounded-xl bg-olive/10" />
+      <div className="h-10 w-full animate-pulse rounded-2xl bg-olive/5" />
+      <div className="h-44 w-full animate-pulse rounded-2xl bg-olive/5" />
+    </div>
+  );
+}
+
+// تحميل كسول لتبويبات الإدارة غير النشطة لتقليل حجم حزمة JavaScript وتسريع فتح اللوحة
+const UniversityDirectoryTab = dynamic(() => import("./components/UniversityDirectoryTab"), {
+  loading: () => <TabSkeleton />,
+});
+const SubmissionsTab = dynamic(() => import("./components/SubmissionsTab"), {
+  loading: () => <TabSkeleton />,
+});
+const DoctorSubmissionsTab = dynamic(() => import("./components/DoctorSubmissionsTab"), {
+  loading: () => <TabSkeleton />,
+});
+const ReportsTab = dynamic(() => import("./components/ReportsTab"), {
+  loading: () => <TabSkeleton />,
+});
+const MembersTab = dynamic(() => import("./components/MembersTab"), {
+  loading: () => <TabSkeleton />,
+});
+const ActivityLogTab = dynamic(() => import("./components/ActivityLogTab"), {
+  loading: () => <TabSkeleton />,
+});
 
 interface NavItem {
   key: AdminTabKey;
   label: string;
+  shortLabel: string;
   icon: string;
   desc: string;
   badge?: number;
@@ -29,6 +54,8 @@ interface NavGroup {
 }
 
 const VALID_TABS: AdminTabKey[] = ["overview", "submissions", "doctors", "reports", "content", "members", "log"];
+const POLL_INTERVAL_MS = 120_000;
+const VISIBILITY_COOLDOWN_MS = 30_000;
 
 export default function AdminHome() {
   return (
@@ -42,8 +69,8 @@ function Dashboard() {
   const { profile, managedUniversityName } = useAuth();
   const isScoped = profile?.role === "uni_admin";
   const [tab, setTabState] = useState<AdminTabKey>("overview");
+  const lastFetchedRef = useRef<number>(0);
 
-  // الصفحة المفتوحة تُحفظ في الرابط (#submissions...) فلا تضيع عند التحديث ويمكن مشاركتها
   const setTab = useCallback((next: AdminTabKey) => {
     setTabState(next);
     try {
@@ -58,6 +85,7 @@ function Dashboard() {
     const fromHash = window.location.hash.replace("#", "") as AdminTabKey;
     if (VALID_TABS.includes(fromHash)) setTabState(fromHash);
   }, []);
+
   const [pending, setPending] = useState({
     total: 0,
     submissions: 0,
@@ -67,6 +95,7 @@ function Dashboard() {
   const [driveQuota, setDriveQuota] = useState<DriveQuotaInfo | null>(null);
 
   const loadPendingCounts = useCallback(async (withQuota = false) => {
+    lastFetchedRef.current = Date.now();
     const r = await authFetch(`/api/admin/pending-count${withQuota ? "?quota=1" : ""}`);
     if (r.ok) {
       const data = await r.json();
@@ -84,13 +113,16 @@ function Dashboard() {
 
   useEffect(() => {
     loadPendingCounts(true);
-    // يستخدم authFetch الذي يجلب أحدث توكن من الجلسة عند كل استدعاء فلا يتجمد العداد بعد ساعة
-    // لا نستطلع والتبويب مخفي (كان يعمل كل 30 ثانية حتى لو تُرك مفتوحًا بالخلفية).
     const t = setInterval(() => {
       if (document.visibilityState === "visible") loadPendingCounts(false);
-    }, 60000);
+    }, POLL_INTERVAL_MS);
     const onVisible = () => {
-      if (document.visibilityState === "visible") loadPendingCounts(false);
+      if (
+        document.visibilityState === "visible" &&
+        Date.now() - lastFetchedRef.current >= VISIBILITY_COOLDOWN_MS
+      ) {
+        loadPendingCounts(false);
+      }
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
@@ -99,31 +131,51 @@ function Dashboard() {
     };
   }, [loadPendingCounts]);
 
+  const firstPendingTab: AdminTabKey =
+    pending.submissions > 0
+      ? "submissions"
+      : pending.doctorSubmissions > 0
+      ? "doctors"
+      : pending.reports > 0
+      ? "reports"
+      : "submissions";
+
   const groups: NavGroup[] = [
     {
-      title: "الرئيسية",
-      items: [{ key: "overview", label: "نظرة عامة", icon: "▦", desc: "ملخص الأرقام وما يحتاج إجراءً الآن." }],
+      title: "القيادة والمتابعة",
+      items: [
+        {
+          key: "overview",
+          label: "نظرة عامة",
+          shortLabel: "نظرة عامة",
+          icon: "▦",
+          desc: "ملخص الأرقام والمهام العاجلة وحالة النظام.",
+        },
+      ],
     },
     {
-      title: "المراجعة والطلبات",
+      title: "صندوق المراجعة",
       items: [
         {
           key: "submissions",
           label: "المساهمات المعلقة",
+          shortLabel: "المساهمات",
           icon: "✎",
-          desc: "مراجعة المواد والمساقات التي اقترحها الأعضاء ثم قبولها أو رفضها.",
+          desc: "مراجعة المواد والمساقات المقترحة من الأعضاء وقبولها أو رفضها.",
           badge: pending.submissions,
         },
         {
           key: "doctors",
-          label: "معلومات الدكاترة",
+          label: "طلبات الدكاترة",
+          shortLabel: "الدكاترة",
           icon: "☺",
-          desc: "طلبات إضافة دكاترة وتعديل بياناتهم.",
+          desc: "طلبات إضافة الدكاترة وتعديل بياناتهم الأكاديمية.",
           badge: pending.doctorSubmissions,
         },
         {
           key: "reports",
           label: "البلاغات",
+          shortLabel: "البلاغات",
           icon: "⚑",
           desc: "بلاغات الروابط المعطلة والملفات المخالفة على المواد المنشورة.",
           badge: pending.reports,
@@ -131,97 +183,98 @@ function Dashboard() {
       ],
     },
     {
-      title: "إدارة المحتوى",
+      title: "إدارة المنصة",
       items: [
         {
           key: "content",
           label: "الجامعات والمساقات",
+          shortLabel: "المحتوى",
           icon: "▤",
           desc: isScoped
             ? "إدارة مساقات جامعتك والمواد المنشورة فيها."
-            : "إضافة الجامعات والمساقات وإدارة المواد المنشورة.",
+            : "إدارة الجامعات والمساقات والمواد المنشورة.",
         },
-      ],
-    },
-    {
-      title: "المجتمع",
-      items: [
         {
           key: "members",
           label: "الأعضاء والصلاحيات",
+          shortLabel: "الأعضاء",
           icon: "☷",
-          desc: isScoped ? "أعضاء جامعتك وبياناتهم." : "بحث الأعضاء، تغيير الصلاحيات، وحذف الحسابات.",
+          desc: isScoped
+            ? "عرض أعضاء جامعتك وبيانات التواصل."
+            : "بحث الأعضاء، تعديل الصلاحيات، وتصدير السجلات.",
         },
-      ],
-    },
-    {
-      title: "الرقابة",
-      items: [
         {
           key: "log",
           label: "سجل النشاط",
+          shortLabel: "النشاط",
           icon: "☰",
-          desc: "من أضاف أو نشر أو راجع ماذا ومتى (للتدقيق والمتابعة).",
+          desc: "متابعة إجراءات الإضافة والمراجعة والتعديل للتدقيق.",
         },
       ],
     },
   ];
 
-  const current = groups.flatMap((g) => g.items).find((i) => i.key === tab) ?? groups[0]!.items[0]!;
+  const allItems = groups.flatMap((g) => g.items);
+  const current = allItems.find((i) => i.key === tab) ?? allItems[0]!;
+  const currentGroup = groups.find((g) => g.items.some((i) => i.key === tab));
   const groupBadge = (g: NavGroup) => g.items.reduce((sum, i) => sum + (i.badge ?? 0), 0);
 
   return (
     <main className="admin-shell min-h-screen">
-      <div className="mx-auto max-w-7xl px-5 py-7 sm:px-8 lg:py-10">
-        <header className="rounded-[32px] bg-olive p-6 text-parchment shadow-soft sm:p-9">
-          <div className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <div className="flex flex-wrap items-center gap-3 text-xs font-black tracking-[.2em] text-gold-light">
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        {/* الترويسة المدمجة للوحة الإدارة */}
+        <header className="rounded-[28px] bg-olive px-5 py-5 text-parchment shadow-soft sm:px-7 sm:py-6">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-black tracking-[.16em] text-gold-light">
                 <span>PUSH · ADMIN</span>
                 {profile && (
-                  <span className="rounded-full bg-white/10 px-3 py-1.5 tracking-normal text-parchment ring-1 ring-white/15">
+                  <span className="rounded-full bg-white/10 px-3 py-1 tracking-normal text-parchment ring-1 ring-white/15">
                     {roleLabel(profile.role, managedUniversityName)}
                   </span>
                 )}
                 {pending.total > 0 && (
                   <button
-                    onClick={() => setTab("submissions")}
-                    className="flex items-center gap-2 rounded-full bg-red-500/15 px-3 py-1.5 tracking-normal text-white ring-1 ring-red-300/25"
+                    type="button"
+                    onClick={() => setTab(firstPendingTab)}
+                    className="flex items-center gap-2 rounded-full bg-red-500/20 px-3 py-1 tracking-normal text-white ring-1 ring-red-300/30 transition hover:bg-red-500/30"
                   >
-                    <span className="relative flex h-2.5 w-2.5">
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-300 opacity-70" />
-                      <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-500" />
+                    <span className="relative flex h-2 w-2">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-300 opacity-75" />
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-red-400" />
                     </span>
-                    {pending.total.toLocaleString("ar")} طلب معلّق
+                    {pending.total.toLocaleString("ar")} معلّق
                   </button>
                 )}
                 {driveQuota?.isNearLimit && (
                   <button
+                    type="button"
                     onClick={() => setTab("overview")}
-                    className="rounded-full bg-red-500/20 px-3 py-1.5 tracking-normal text-white ring-1 ring-red-300/40"
+                    className="rounded-full bg-amber-500/25 px-3 py-1 tracking-normal text-amber-100 ring-1 ring-amber-300/40"
                   >
                     ⚠️ مساحة Drive شبه ممتلئة
                   </button>
                 )}
               </div>
-              <h1 className="mt-2 font-display text-4xl font-bold">لوحة الإدارة</h1>
-              <p className="mt-2 max-w-2xl text-sm leading-7 text-parchment/65">
+              <h1 className="mt-2 font-display text-3xl font-bold sm:text-4xl">لوحة الإدارة</h1>
+              <p className="mt-1 text-xs leading-6 text-parchment/70 sm:text-sm">
                 {isScoped
-                  ? `إدارة محتوى وأعضاء وطلبات ${managedUniversityName ?? "جامعتك"} فقط.`
-                  : "إدارة المحتوى، مراجعة مساهمات الأعضاء، متابعة البلاغات، والتحكم في صلاحيات الحسابات."}
+                  ? `نطاق الإدارة: ${managedUniversityName ?? "جامعتك"} فقط.`
+                  : "إدارة المحتوى، مراجعة المساهمات والبلاغات، وتنظيم الأعضاء والصلاحيات."}
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <Link
                 href="/"
-                className="rounded-2xl bg-white/10 px-4 py-2.5 text-sm font-black ring-1 ring-white/10 hover:bg-white/15"
+                className="rounded-2xl bg-white/10 px-4 py-2 text-xs font-black ring-1 ring-white/15 transition hover:bg-white/20 sm:text-sm"
               >
                 عرض الموقع ↗
               </Link>
               <button
+                type="button"
                 onClick={logoutAdmin}
-                className="rounded-2xl bg-white/10 px-4 py-2.5 text-sm font-black ring-1 ring-white/10 hover:bg-white/15"
+                className="rounded-2xl bg-white/10 px-4 py-2 text-xs font-black ring-1 ring-white/15 transition hover:bg-white/20 sm:text-sm"
               >
                 تسجيل الخروج
               </button>
@@ -229,34 +282,51 @@ function Dashboard() {
           </div>
         </header>
 
-        <div className="mt-6 grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
-          {/* التنقل: قائمة جانبية مجمّعة على الشاشات الكبيرة، وقائمة منسدلة على الجوال */}
-          <aside className="lg:sticky lg:top-6 lg:self-start">
-            <select
-              value={tab}
-              onChange={(e) => setTab(e.target.value as AdminTabKey)}
-              className="w-full rounded-2xl border border-olive/10 bg-white px-4 py-3 text-sm font-black text-olive-dark shadow-card lg:hidden"
-              aria-label="قسم لوحة الإدارة"
-            >
-              {groups.map((g) => (
-                <optgroup key={g.title} label={g.title}>
-                  {g.items.map((i) => (
-                    <option key={i.key} value={i.key}>
-                      {i.label}
-                      {i.badge ? ` (${i.badge})` : ""}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
+        {/* شريط تنقل سريع للجوال والأجهزة اللوحية */}
+        <nav
+          aria-label="أقسام لوحة الإدارة"
+          className="mt-4 flex gap-2 overflow-x-auto pb-1 lg:hidden"
+        >
+          {allItems.map((i) => {
+            const active = tab === i.key;
+            return (
+              <button
+                key={i.key}
+                type="button"
+                onClick={() => setTab(i.key)}
+                aria-current={active ? "page" : undefined}
+                className={`flex shrink-0 items-center gap-2 rounded-2xl border px-3.5 py-2 text-xs font-black transition ${
+                  active
+                    ? "border-olive bg-olive text-parchment shadow-sm"
+                    : "border-olive/10 bg-white text-ink/65 hover:bg-olive/5"
+                }`}
+              >
+                <span aria-hidden>{i.icon}</span>
+                <span>{i.shortLabel}</span>
+                {i.badge !== undefined && i.badge > 0 && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] leading-4 ${
+                      active ? "bg-white text-red-700" : "bg-red-600 text-white"
+                    }`}
+                  >
+                    {i.badge > 99 ? "99+" : i.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
 
+        <div className="mt-5 grid gap-6 lg:grid-cols-[250px_minmax(0,1fr)]">
+          {/* القائمة الجانبية المرتبة على الشاشات الكبيرة */}
+          <aside className="hidden lg:sticky lg:top-6 lg:block lg:self-start">
             <nav
-              aria-label="أقسام لوحة الإدارة"
-              className="hidden rounded-[24px] border border-olive/10 bg-white p-3 shadow-card lg:block"
+              aria-label="قائمة لوحة الإدارة"
+              className="rounded-[24px] border border-olive/10 bg-white p-3 shadow-card"
             >
               {groups.map((g, gi) => (
-                <div key={g.title} className={gi > 0 ? "mt-3 border-t border-olive/10 pt-3" : ""}>
-                  <p className="flex items-center justify-between px-3 pb-1.5 text-[11px] font-black tracking-[.14em] text-ink/35">
+                <div key={g.title} className={gi > 0 ? "mt-3.5 border-t border-olive/10 pt-3.5" : ""}>
+                  <p className="flex items-center justify-between px-3 pb-2 text-[11px] font-black tracking-[.12em] text-ink/40">
                     <span>{g.title}</span>
                     {groupBadge(g) > 0 && (
                       <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] leading-4 text-white">
@@ -264,43 +334,65 @@ function Dashboard() {
                       </span>
                     )}
                   </p>
-                  {g.items.map((i) => (
-                    <button
-                      key={i.key}
-                      onClick={() => setTab(i.key)}
-                      aria-current={tab === i.key ? "page" : undefined}
-                      className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-right text-sm font-black transition ${
-                        tab === i.key ? "bg-olive text-parchment" : "text-ink/60 hover:bg-olive/5"
-                      }`}
-                    >
-                      <span
-                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-base ${
-                          tab === i.key ? "bg-white/15" : "bg-olive/7"
-                        }`}
-                        aria-hidden
-                      >
-                        {i.icon}
-                      </span>
-                      <span className="flex-1">{i.label}</span>
-                      {i.badge !== undefined && i.badge > 0 && (
-                        <span className="inline-flex min-w-6 items-center justify-center rounded-full bg-red-600 px-1.5 py-0.5 text-[11px] font-black leading-5 text-white shadow-sm">
-                          {i.badge > 99 ? "99+" : i.badge}
-                        </span>
-                      )}
-                    </button>
-                  ))}
+                  <div className="space-y-1">
+                    {g.items.map((i) => {
+                      const active = tab === i.key;
+                      return (
+                        <button
+                          key={i.key}
+                          type="button"
+                          onClick={() => setTab(i.key)}
+                          aria-current={active ? "page" : undefined}
+                          className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-right text-sm font-black transition ${
+                            active
+                              ? "bg-olive text-parchment shadow-sm"
+                              : "text-ink/65 hover:bg-olive/5 hover:text-olive-dark"
+                          }`}
+                        >
+                          <span
+                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-sm ${
+                              active ? "bg-white/15" : "bg-olive/7 text-olive"
+                            }`}
+                            aria-hidden
+                          >
+                            {i.icon}
+                          </span>
+                          <span className="flex-1 truncate">{i.label}</span>
+                          {i.badge !== undefined && i.badge > 0 && (
+                            <span
+                              className={`inline-flex min-w-6 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-black leading-4 ${
+                                active ? "bg-white text-red-700" : "bg-red-600 text-white"
+                              }`}
+                            >
+                              {i.badge > 99 ? "99+" : i.badge}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               ))}
             </nav>
           </aside>
 
+          {/* محتوى القسم النشط */}
           <div className="min-w-0">
-            <div className="mb-1 px-1">
-              <p className="text-xs font-black tracking-[.16em] text-clay">
-                {groups.find((g) => g.items.some((i) => i.key === tab))?.title}
-              </p>
-              <h2 className="mt-1 font-display text-3xl font-bold text-olive-dark">{current.label}</h2>
-              <p className="mt-1 text-sm text-ink/50">{current.desc}</p>
+            <div className="flex flex-wrap items-end justify-between gap-3 rounded-[22px] border border-olive/10 bg-white/80 px-5 py-4 shadow-sm">
+              <div>
+                <p className="text-[11px] font-black tracking-[.14em] text-clay">
+                  {currentGroup?.title}
+                </p>
+                <h2 className="mt-0.5 font-display text-2xl font-bold text-olive-dark sm:text-3xl">
+                  {current.label}
+                </h2>
+                <p className="mt-0.5 text-xs text-ink/55 sm:text-sm">{current.desc}</p>
+              </div>
+              {current.badge !== undefined && current.badge > 0 && (
+                <span className="rounded-full bg-red-50 px-3.5 py-1.5 text-xs font-black text-red-700 ring-1 ring-red-200">
+                  {current.badge.toLocaleString("ar")} بانتظار المراجعة
+                </span>
+              )}
             </div>
 
             <div className="[&>section:first-child]:mt-5">

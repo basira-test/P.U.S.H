@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { searchDoctors } from "@/lib/data";
 import DoctorFilters from "@/components/DoctorFilters";
 
-export const revalidate = 30;
+export const revalidate = 120;
 
 export const metadata: Metadata = {
   title: "دليل الدكاترة في الجامعات الفلسطينية",

@@ -8,7 +8,7 @@ import UniversityCourseList from "@/components/UniversityCourseList";
 // تفادي تكرار نفس الاستعلام بين generateMetadata والصفحة
 const cachedGetUniversityById = cache(getUniversityById);
 
-export const revalidate = 60;
+export const revalidate = 300;
 
 export async function generateMetadata({
   params,

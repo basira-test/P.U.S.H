@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   description: "ابحث في مكتبة PUSH عن ملخصات وامتحانات سابقة وفيديوهات وملفات دراسية لطلاب الجامعات الفلسطينية.",
   alternates: { canonical: "/browse" },
 };
-export const revalidate = 30;
+export const revalidate = 120;
 
 interface Props {
   searchParams: Promise<{
@@ -35,7 +35,7 @@ const PAGE_SIZE = 12;
 const cachedSearchMaterials = unstable_cache(
   async (filtersJson: string) => searchMaterials(JSON.parse(filtersJson)),
   ["browse-materials"],
-  { revalidate: 30, tags: ["materials"] }
+  { revalidate: 120, tags: ["materials"] }
 );
 
 /**

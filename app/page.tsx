@@ -18,7 +18,7 @@ export const metadata: Metadata = {
   description: "اكتشف ملخصات وامتحانات سابقة وفيديوهات شرح ومواد تعليمية مجانية لطلاب الجامعات الفلسطينية، مصنفة حسب الجامعة والمساق.",
   alternates: { canonical: "/" },
 };
-export const revalidate = 60;
+export const revalidate = 300;
 
 export default async function HomePage() {
   const [featured, recent, universities, stats] = await Promise.all([

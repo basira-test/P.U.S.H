@@ -10,11 +10,11 @@ export async function GET(req: NextRequest) {
   if (!actor) return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
 
   const scope = actor.scopeUniversityId;
+  const isOwner = actor.profile.role === "owner";
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const head = { count: "exact", head: true } as const;
 
   try {
-    // مواد ضمن النطاق (الربط الداخلي بالمساق لتصفية الجامعة)
     const materialsBase = () => {
       let q = supabaseAdmin.from("materials").select("id, courses!inner(university_id)", head);
       if (scope) q = q.eq("courses.university_id", scope);
@@ -54,6 +54,7 @@ export async function GET(req: NextRequest) {
       downloadsRes,
       topRes,
       activityRes,
+      visitStatsRes,
       ...roleCounts
     ] = await Promise.all([
       materialsBase(),
@@ -72,7 +73,8 @@ export async function GET(req: NextRequest) {
       Promise.resolve(supabaseAdmin.rpc("sum_downloads", { p_university_id: scope ?? null })),
       topQuery,
       activityQuery,
-      // توزيع الأدوار: للمسؤول العام فقط
+      // تشغيل إحصائيات الزيارات بالتوازي مع بقية الاستعلامات بدل الانتظار التسلسلي
+      isOwner ? Promise.resolve(supabaseAdmin.rpc("get_visit_stats")) : Promise.resolve(null),
       ...(scope
         ? []
         : (["user", "uni_admin", "admin", "owner"] as const).map((r) =>
@@ -107,43 +109,44 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    // الزيارات: للمالك فقط
     let visits: unknown = null;
     let visitsUnavailable = false;
-    if (actor.profile.role === "owner") {
-      const v = await supabaseAdmin.rpc("get_visit_stats");
-      if (v.error) {
+    if (isOwner && visitStatsRes) {
+      if (visitStatsRes.error) {
         visitsUnavailable = true;
-        console.error("[admin/overview] visit stats failed:", v.error.code || "unknown");
+        console.error("[admin/overview] visit stats failed:", visitStatsRes.error.code || "unknown");
       } else {
-        visits = v.data;
+        visits = visitStatsRes.data;
       }
     }
 
-    return NextResponse.json({
-      visits,
-      visitsUnavailable,
-      scoped: Boolean(scope),
-      totals: {
-        materials: materialsTotal.count ?? 0,
-        courses: coursesTotal.count ?? 0,
-        universities: scope ? 1 : universitiesTotal.count ?? 0,
-        doctors: doctorsTotal.count ?? 0,
-        members: membersTotal.count ?? 0,
-        downloads: downloadsRes.error ? 0 : Number(downloadsRes.data ?? 0),
+    return NextResponse.json(
+      {
+        visits,
+        visitsUnavailable,
+        scoped: Boolean(scope),
+        totals: {
+          materials: materialsTotal.count ?? 0,
+          courses: coursesTotal.count ?? 0,
+          universities: scope ? 1 : universitiesTotal.count ?? 0,
+          doctors: doctorsTotal.count ?? 0,
+          members: membersTotal.count ?? 0,
+          downloads: downloadsRes.error ? 0 : Number(downloadsRes.data ?? 0),
+        },
+        week: {
+          materials: materials7d.count ?? 0,
+          members: members7d.count ?? 0,
+        },
+        attention: {
+          unverifiedMaterials: unverified.count ?? 0,
+          incompleteProfiles: incompleteProfiles.count ?? 0,
+        },
+        roles,
+        topMaterials: top,
+        recentActivity: activityRes.data ?? [],
       },
-      week: {
-        materials: materials7d.count ?? 0,
-        members: members7d.count ?? 0,
-      },
-      attention: {
-        unverifiedMaterials: unverified.count ?? 0,
-        incompleteProfiles: incompleteProfiles.count ?? 0,
-      },
-      roles,
-      topMaterials: top,
-      recentActivity: activityRes.data ?? [],
-    });
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
   } catch (err) {
     return serverError(err, "تعذر تحميل ملخص اللوحة");
   }

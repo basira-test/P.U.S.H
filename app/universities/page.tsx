@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   description: "تصفح الجامعات الفلسطينية وابحث عن المساقات والمواد التعليمية المنشورة في مكتبة PUSH الطلابية.",
   alternates: { canonical: "/universities" },
 };
-export const revalidate = 60;
+export const revalidate = 300;
 
 export default async function UniversitiesPage() {
   let universities: Awaited<ReturnType<typeof getUniversities>> = [];

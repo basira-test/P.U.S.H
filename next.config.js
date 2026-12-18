@@ -29,15 +29,20 @@ const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(self), payment=(), usb=()" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
   { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
+];
+
+const longCacheHeader = [
+  { key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=2592000" },
 ];
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
+  compress: true,
   images: {
     // تعطيل محسن الصور المدمج لأن Cloudflare Workers لا يشغّل sharp محليًا بدون Cloudflare Images
     unoptimized: true,
@@ -51,12 +56,15 @@ const nextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
-      // الشعار ثابت: نسمح للمتصفح وCDN بتخزينه طويلًا بدل إعادة طلبه (كان max-age=0 افتراضيًا)
-      { source: "/push-logo.jpg", headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }] },
+      // الأيقونات والشعار ثابتة: تخزين طويل في المتصفح وCloudflare Edge لتقليل الطلبات
+      { source: "/push-logo.jpg", headers: longCacheHeader },
+      { source: "/favicon.ico", headers: longCacheHeader },
+      { source: "/icon-48.png", headers: longCacheHeader },
+      { source: "/icon-192.png", headers: longCacheHeader },
+      { source: "/apple-touch-icon.png", headers: longCacheHeader },
       // واجهات API لا يجب تخزينها في الكاش المشترك
       { source: "/api/:path*", headers: [{ key: "Cache-Control", value: "no-store" }] },
       // معاينة الملف داخل الموقع (iframe من نفس النطاق): نسمح بالتضمين من الموقع نفسه فقط.
-      // آخر قاعدة مطابقة تتغلب على القاعدة العامة (frame-ancestors 'none' / X-Frame-Options: DENY).
       {
         source: "/api/dl/:path*",
         headers: [

@@ -5,7 +5,6 @@ import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { AuthProvider } from "@/components/AuthProvider";
 import ProfileGate from "@/components/ProfileGate";
-import GeolocationVisitTracker from "@/components/GeolocationVisitTracker";
 import SiteVisitTracker from "@/components/SiteVisitTracker";
 
 const amiri = Amiri({
@@ -17,7 +16,7 @@ const amiri = Amiri({
 
 const tajawal = Tajawal({
   subsets: ["arabic"],
-  weight: ["300", "400", "500", "700", "900"],
+  weight: ["400", "500", "700", "900"],
   variable: "--font-tajawal",
   display: "swap",
 });
@@ -96,7 +95,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <Footer />
           </div>
           <ProfileGate />
-          <GeolocationVisitTracker />
           <SiteVisitTracker />
         </AuthProvider>
       </body>

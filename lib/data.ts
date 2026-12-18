@@ -16,6 +16,39 @@ import {
 } from "./mockData";
 import { buildArabicSearchVariants, matchesArabicSearch, normalizeArabic } from "./arabic";
 
+// كاش خفيف داخل بيئة التنفيذ (Cloudflare Worker isolate) لتقليل استعلامات Supabase المتكررة وتسريع الاستجابة
+interface CacheEntry<T> {
+  value: T;
+  expiresAt: number;
+}
+const MAX_CACHE_ENTRIES = 120;
+const memoryCache = new Map<string, CacheEntry<unknown>>();
+
+async function withTtlCache<T>(key: string, ttlMs: number, loader: () => Promise<T>): Promise<T> {
+  // التفعيل على الخادم فقط حتى لا يحتفظ المتصفح ببيانات قديمة عبر جلسات التعديل
+  if (typeof window !== "undefined") return loader();
+  const now = Date.now();
+  const hit = memoryCache.get(key);
+  if (hit && hit.expiresAt > now) {
+    return hit.value as T;
+  }
+  const value = await loader();
+  if (memoryCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = memoryCache.keys().next().value;
+    if (oldestKey !== undefined) memoryCache.delete(oldestKey);
+  }
+  memoryCache.set(key, { value, expiresAt: now + ttlMs });
+  return value;
+}
+
+export function invalidatePublicDataCache(): void {
+  memoryCache.clear();
+}
+
+const TTL_5M = 5 * 60 * 1000;
+const TTL_3M = 3 * 60 * 1000;
+const TTL_2M = 2 * 60 * 1000;
+
 export const isSupabaseLive = (): boolean => {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -37,12 +70,14 @@ export async function getUniversities(): Promise<University[]> {
   if (!isSupabaseLive()) {
     throw new Error("لم يتم ضبط اتصال قاعدة البيانات (Supabase)");
   }
-  const { data, error } = await supabase
-    .from("universities")
-    .select("*")
-    .order("name_ar", { ascending: true });
-  if (error) throw error;
-  return data ?? [];
+  return withTtlCache("universities:all", TTL_5M, async () => {
+    const { data, error } = await supabase
+      .from("universities")
+      .select("id, name_ar, created_at")
+      .order("name_ar", { ascending: true });
+    if (error) throw error;
+    return data ?? [];
+  });
 }
 
 export async function getCourses(universityId?: string): Promise<Course[]> {
@@ -52,11 +87,16 @@ export async function getCourses(universityId?: string): Promise<Course[]> {
   if (!isSupabaseLive()) {
     throw new Error("لم يتم ضبط اتصال قاعدة البيانات (Supabase)");
   }
-  let query = supabase.from("courses").select("*").order("name_ar", { ascending: true });
-  if (universityId) query = query.eq("university_id", universityId);
-  const { data, error } = await query;
-  if (error) throw error;
-  return data ?? [];
+  return withTtlCache(`courses:${universityId ?? "all"}`, TTL_5M, async () => {
+    let query = supabase
+      .from("courses")
+      .select("id, university_id, name_ar, code, created_at")
+      .order("name_ar", { ascending: true });
+    if (universityId) query = query.eq("university_id", universityId);
+    const { data, error } = await query;
+    if (error) throw error;
+    return data ?? [];
+  });
 }
 
 export async function getUniversityById(id: string): Promise<University | null> {
@@ -66,9 +106,8 @@ export async function getUniversityById(id: string): Promise<University | null> 
   if (!isSupabaseLive()) {
     throw new Error("لم يتم ضبط اتصال قاعدة البيانات (Supabase)");
   }
-  const { data, error } = await supabase.from("universities").select("*").eq("id", id).maybeSingle();
-  if (error) throw error;
-  return data ?? null;
+  const list = await getUniversities();
+  return list.find((u) => u.id === id) ?? null;
 }
 
 export async function getCourseById(id: string): Promise<Course | null> {
@@ -78,9 +117,15 @@ export async function getCourseById(id: string): Promise<Course | null> {
   if (!isSupabaseLive()) {
     throw new Error("لم يتم ضبط اتصال قاعدة البيانات (Supabase)");
   }
-  const { data, error } = await supabase.from("courses").select("*").eq("id", id).maybeSingle();
-  if (error) throw error;
-  return data ?? null;
+  return withTtlCache(`course:${id}`, TTL_3M, async () => {
+    const { data, error } = await supabase
+      .from("courses")
+      .select("id, university_id, name_ar, code, created_at")
+      .eq("id", id)
+      .maybeSingle();
+    if (error) throw error;
+    return data ?? null;
+  });
 }
 
 export interface CourseSearchResult extends Course {
@@ -112,7 +157,7 @@ export async function searchCourses(q: string, universityId?: string): Promise<C
   const orClauses = variants.flatMap((v) => [`name_ar.ilike.%${v}%`, `code.ilike.%${v}%`]).join(",");
   let query = supabase
     .from("courses")
-    .select("*, universities:university_id(name_ar)")
+    .select("id, university_id, name_ar, code, created_at, universities:university_id(name_ar)")
     .or(orClauses)
     .order("name_ar", { ascending: true })
     .limit(25);
@@ -182,14 +227,16 @@ export async function getFeaturedMaterials(limit = 10): Promise<Material[]> {
   }
   if (!isSupabaseLive()) return [];
 
-  const { data, error } = await supabase
-    .from("materials")
-    .select(MATERIAL_SELECT_FALLBACK)
-    .eq("is_featured", true)
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  if (error) throw error;
-  return (data ?? []).map((r) => flattenMaterial(r as Record<string, unknown>));
+  return withTtlCache(`materials:featured:${limit}`, TTL_3M, async () => {
+    const { data, error } = await supabase
+      .from("materials")
+      .select(MATERIAL_SELECT_FALLBACK)
+      .eq("is_featured", true)
+      .order("created_at", { ascending: false })
+      .limit(limit);
+    if (error) throw error;
+    return (data ?? []).map((r) => flattenMaterial(r as Record<string, unknown>));
+  });
 }
 
 export async function getRecentMaterials(limit = 8): Promise<Material[]> {
@@ -198,13 +245,15 @@ export async function getRecentMaterials(limit = 8): Promise<Material[]> {
   }
   if (!isSupabaseLive()) return [];
 
-  const { data, error } = await supabase
-    .from("materials")
-    .select(MATERIAL_SELECT_FALLBACK)
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  if (error) throw error;
-  return (data ?? []).map((r) => flattenMaterial(r as Record<string, unknown>));
+  return withTtlCache(`materials:recent:${limit}`, TTL_2M, async () => {
+    const { data, error } = await supabase
+      .from("materials")
+      .select(MATERIAL_SELECT_FALLBACK)
+      .order("created_at", { ascending: false })
+      .limit(limit);
+    if (error) throw error;
+    return (data ?? []).map((r) => flattenMaterial(r as Record<string, unknown>));
+  });
 }
 
 export async function getPlatformStats(): Promise<PlatformStats> {
@@ -221,30 +270,31 @@ export async function getPlatformStats(): Promise<PlatformStats> {
     return { materials: 0, courses: 0, universities: 0, downloads: 0 };
   }
 
-  // استدعاء واحد لدالة قاعدة البيانات بدل 4 استعلامات (أحدها كان يجلب كل المواد لجمع التنزيلات)
-  const { data: statsJson, error: statsError } = await supabase.rpc("get_platform_stats");
-  if (!statsError && statsJson) {
-    const st = statsJson as Partial<PlatformStats>;
-    return {
-      materials: Number(st.materials ?? 0),
-      courses: Number(st.courses ?? 0),
-      universities: Number(st.universities ?? 0),
-      downloads: Number(st.downloads ?? 0),
-    };
-  }
+  return withTtlCache("stats:platform", TTL_5M, async () => {
+    // استدعاء واحد لدالة قاعدة البيانات بدل 4 استعلامات
+    const { data: statsJson, error: statsError } = await supabase.rpc("get_platform_stats");
+    if (!statsError && statsJson) {
+      const st = statsJson as Partial<PlatformStats>;
+      return {
+        materials: Number(st.materials ?? 0),
+        courses: Number(st.courses ?? 0),
+        universities: Number(st.universities ?? 0),
+        downloads: Number(st.downloads ?? 0),
+      };
+    }
 
-  // توافق مع قاعدة لم يُنفَّذ عليها الترحيل بعد
-  const [matRes, crsRes, uniRes] = await Promise.all([
-    supabase.from("materials").select("id", { count: "exact", head: true }),
-    supabase.from("courses").select("id", { count: "exact", head: true }),
-    supabase.from("universities").select("id", { count: "exact", head: true }),
-  ]);
-  return {
-    materials: matRes.count ?? 0,
-    courses: crsRes.count ?? 0,
-    universities: uniRes.count ?? 0,
-    downloads: 0,
-  };
+    const [matRes, crsRes, uniRes] = await Promise.all([
+      supabase.from("materials").select("id", { count: "exact", head: true }),
+      supabase.from("courses").select("id", { count: "exact", head: true }),
+      supabase.from("universities").select("id", { count: "exact", head: true }),
+    ]);
+    return {
+      materials: matRes.count ?? 0,
+      courses: crsRes.count ?? 0,
+      universities: uniRes.count ?? 0,
+      downloads: 0,
+    };
+  });
 }
 
 export async function searchMaterials(
@@ -291,8 +341,6 @@ export async function searchMaterials(
     throw new Error("لم يتم ضبط اتصال قاعدة البيانات (Supabase)");
   }
 
-  // البحث على عمود search_text المطبّع (يضم العنوان والوصف واسم المساق ورمزه وعليه فهرس trigram)
-  // بدل 6 صيغ × عمودين مع استعلام مساقات منفصل، وهو ما كان يسبب مسحًا كاملًا للجدول.
   const rawQuery = filters.q?.trim() ?? "";
   const searchTerm = normalizeArabic(buildArabicSearchVariants(rawQuery)[0] ?? "").slice(0, 80);
 
@@ -328,19 +376,27 @@ export async function searchMaterials(
     return query.range(from, to);
   };
 
-  let { data, count, error } = await runQuery(MATERIAL_SELECT);
-  if (error) {
-    // في حال لم يتم تطبيق ترحيل الأعمدة الجديدة بعد، نستخدم الاستعلام الأساسي
-    const fallback = await runQuery(MATERIAL_SELECT_FALLBACK, true, false);
-    if (fallback.error) throw fallback.error;
-    data = fallback.data;
-    count = fallback.count;
-  }
+  const execute = async () => {
+    let { data, count, error } = await runQuery(MATERIAL_SELECT);
+    if (error) {
+      const fallback = await runQuery(MATERIAL_SELECT_FALLBACK, true, false);
+      if (fallback.error) throw fallback.error;
+      data = fallback.data;
+      count = fallback.count;
+    }
 
-  return {
-    items: (data ?? []).map((r) => flattenMaterial(r as unknown as Record<string, unknown>)),
-    count: count ?? 0,
+    return {
+      items: (data ?? []).map((r) => flattenMaterial(r as unknown as Record<string, unknown>)),
+      count: count ?? 0,
+    };
   };
+
+  // نخزّن استعلامات التصفح بدون بحث نصي لمدة دقيقتين لتقليل الضغط على قاعدة البيانات
+  if (!searchTerm) {
+    const cacheKey = `materials:browse:${filters.universityId ?? ""}:${filters.courseId ?? ""}:${filters.type ?? ""}:${filters.semester ?? ""}:${filters.academicYear ?? ""}:${sort}:${filters.page ?? 1}:${filters.pageSize ?? 12}`;
+    return withTtlCache(cacheKey, TTL_2M, execute);
+  }
+  return execute();
 }
 
 export async function getMaterialById(id: string): Promise<Material | null> {
@@ -351,18 +407,20 @@ export async function getMaterialById(id: string): Promise<Material | null> {
     throw new Error("لم يتم ضبط اتصال قاعدة البيانات (Supabase)");
   }
 
-  const primary = await supabase.from("materials").select(MATERIAL_SELECT).eq("id", id).maybeSingle();
-  let data: unknown = primary.data;
-  if (primary.error) {
-    const fallback = await supabase
-      .from("materials")
-      .select(MATERIAL_SELECT_FALLBACK)
-      .eq("id", id)
-      .maybeSingle();
-    if (fallback.error) throw fallback.error;
-    data = fallback.data;
-  }
-  return data ? flattenMaterial(data as Record<string, unknown>) : null;
+  return withTtlCache(`material:${id}`, TTL_2M, async () => {
+    const primary = await supabase.from("materials").select(MATERIAL_SELECT).eq("id", id).maybeSingle();
+    let data: unknown = primary.data;
+    if (primary.error) {
+      const fallback = await supabase
+        .from("materials")
+        .select(MATERIAL_SELECT_FALLBACK)
+        .eq("id", id)
+        .maybeSingle();
+      if (fallback.error) throw fallback.error;
+      data = fallback.data;
+    }
+    return data ? flattenMaterial(data as Record<string, unknown>) : null;
+  });
 }
 
 export async function incrementDownloads(id: string): Promise<void> {
@@ -416,13 +474,13 @@ export async function searchDoctors(filters: DoctorFilters = {}): Promise<Doctor
     throw new Error("لم يتم ضبط اتصال قاعدة البيانات (Supabase)");
   }
 
-  let query = supabase.from("doctors").select(DOCTOR_SELECT).order("full_name", { ascending: true });
-  if (filters.universityId) query = query.eq("university_id", filters.universityId);
-
-  const { data, error } = await query;
-  if (error) throw error;
-
-  let docs = (data ?? []).map((r) => flattenDoctor(r as unknown as Record<string, unknown>));
+  let docs = await withTtlCache(`doctors:${filters.universityId ?? "all"}`, TTL_5M, async () => {
+    let query = supabase.from("doctors").select(DOCTOR_SELECT).order("full_name", { ascending: true });
+    if (filters.universityId) query = query.eq("university_id", filters.universityId);
+    const { data, error } = await query;
+    if (error) throw error;
+    return (data ?? []).map((r) => flattenDoctor(r as unknown as Record<string, unknown>));
+  });
 
   // البحث يشمل اسم الدكتور وأيضًا أسماء المساقات التي يدرّسها (مع تطبيع النص العربي)
   if (filters.q?.trim()) {
@@ -458,7 +516,9 @@ export async function getDoctorById(id: string): Promise<Doctor | null> {
   if (!isSupabaseLive()) {
     throw new Error("لم يتم ضبط اتصال قاعدة البيانات (Supabase)");
   }
-  const { data, error } = await supabase.from("doctors").select(DOCTOR_SELECT).eq("id", id).maybeSingle();
-  if (error) throw error;
-  return data ? flattenDoctor(data as unknown as Record<string, unknown>) : null;
+  return withTtlCache(`doctor:${id}`, TTL_5M, async () => {
+    const { data, error } = await supabase.from("doctors").select(DOCTOR_SELECT).eq("id", id).maybeSingle();
+    if (error) throw error;
+    return data ? flattenDoctor(data as unknown as Record<string, unknown>) : null;
+  });
 }

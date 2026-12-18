@@ -33,7 +33,14 @@ interface Overview {
   visits: VisitStats | null;
   visitsUnavailable: boolean;
   scoped: boolean;
-  totals: { materials: number; courses: number; universities: number; doctors: number; members: number; downloads: number };
+  totals: {
+    materials: number;
+    courses: number;
+    universities: number;
+    doctors: number;
+    members: number;
+    downloads: number;
+  };
   week: { materials: number; members: number };
   attention: { unverifiedMaterials: number; incompleteProfiles: number };
   roles: Record<UserRole, number> | null;
@@ -81,7 +88,20 @@ export default function OverviewTab({
     setCheckingDrive(true);
     try {
       const r = await authFetch("/api/admin/drive-check");
-      setDriveCheck(r.ok ? await r.json() : { mode: "?", uploadMode: "unconfigured", accountEmail: null, folderName: null, folderOwnerEmail: null, inSharedDrive: false, canWrite: null, error: "تعذر تنفيذ الفحص" });
+      setDriveCheck(
+        r.ok
+          ? await r.json()
+          : {
+              mode: "?",
+              uploadMode: "unconfigured",
+              accountEmail: null,
+              folderName: null,
+              folderOwnerEmail: null,
+              inSharedDrive: false,
+              canWrite: null,
+              error: "تعذر تنفيذ الفحص",
+            }
+      );
     } catch {
       setDriveCheck(null);
     }
@@ -113,11 +133,11 @@ export default function OverviewTab({
 
   const kpis = data
     ? [
-        { label: "المواد", value: data.totals.materials, sub: `+${n(data.week.materials)} هذا الأسبوع` },
-        { label: "المساقات", value: data.totals.courses },
-        ...(data.scoped ? [] : [{ label: "الجامعات", value: data.totals.universities }]),
-        { label: "الدكاترة", value: data.totals.doctors },
-        { label: "الأعضاء", value: data.totals.members, sub: `+${n(data.week.members)} هذا الأسبوع` },
+        { label: "المواد", value: data.totals.materials, sub: `+${n(data.week.materials)} هذا الأسبوع`, tab: "content" as AdminTabKey },
+        { label: "المساقات", value: data.totals.courses, tab: "content" as AdminTabKey },
+        ...(data.scoped ? [] : [{ label: "الجامعات", value: data.totals.universities, tab: "content" as AdminTabKey }]),
+        { label: "الدكاترة", value: data.totals.doctors, tab: "doctors" as AdminTabKey },
+        { label: "الأعضاء", value: data.totals.members, sub: `+${n(data.week.members)} هذا الأسبوع`, tab: "members" as AdminTabKey },
         { label: "التنزيلات", value: data.totals.downloads },
       ]
     : [];
@@ -125,35 +145,41 @@ export default function OverviewTab({
   const rolesTotal = data?.roles ? Object.values(data.roles).reduce((a, b) => a + b, 0) || 1 : 1;
 
   return (
-    <div className="space-y-6">
-      {/* 1) ما يحتاج إجراءً الآن */}
-      <section className="rounded-[28px] border border-olive/10 bg-white p-5 shadow-card sm:p-6">
-        <div className="flex items-end justify-between gap-3">
+    <div className="space-y-5">
+      {/* 1) صندوق المهام العاجلة */}
+      <section className="rounded-[26px] border border-olive/10 bg-white p-5 shadow-card">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-xs font-black tracking-[.16em] text-clay">TODAY</p>
-            <h2 className="mt-1 font-display text-2xl font-bold text-olive-dark">يحتاج إجراءً الآن</h2>
+            <h3 className="font-display text-xl font-bold text-olive-dark">يحتاج إجراءً الآن</h3>
+            <p className="text-xs text-ink/45">اضغط على أي بطاقة للانتقال مباشرة إلى صندوق المراجعة</p>
           </div>
           <span
             className={`rounded-full px-3 py-1 text-xs font-black ${
-              pending.total > 0 ? "bg-red-50 text-red-700" : "bg-olive/7 text-olive-dark"
+              pending.total > 0 ? "bg-red-50 text-red-700 ring-1 ring-red-200" : "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
             }`}
           >
             {pending.total > 0 ? `${n(pending.total)} طلب معلّق` : "كل شيء مُراجَع ✓"}
           </span>
         </div>
+
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           {queue.map((q) => (
             <button
               key={q.key}
               type="button"
               onClick={() => onNavigate(q.key)}
-              className={`rounded-2xl border p-4 text-right transition hover:-translate-y-0.5 hover:shadow-card ${
+              className={`group rounded-2xl border p-4 text-right transition hover:-translate-y-0.5 hover:shadow-card ${
                 q.count > 0 ? "border-red-200 bg-red-50/60" : "border-olive/10 bg-[#fbfaf7]"
               }`}
             >
-              <p className={`font-display text-3xl font-bold ${q.count > 0 ? "text-red-700" : "text-olive-dark"}`}>
-                {n(q.count)}
-              </p>
+              <div className="flex items-baseline justify-between">
+                <p className={`font-display text-3xl font-bold ${q.count > 0 ? "text-red-700" : "text-olive-dark"}`}>
+                  {n(q.count)}
+                </p>
+                <span className="text-xs font-black text-ink/30 transition group-hover:-translate-x-0.5 group-hover:text-olive-dark">
+                  فتح ←
+                </span>
+              </div>
               <p className="mt-1 text-sm font-black text-olive-dark">{q.label}</p>
               <p className="mt-0.5 text-xs text-ink/45">{q.hint}</p>
             </button>
@@ -161,14 +187,26 @@ export default function OverviewTab({
         </div>
 
         {data && (data.attention.unverifiedMaterials > 0 || data.attention.incompleteProfiles > 0) && (
-          <ul className="mt-4 space-y-1.5 text-xs font-bold text-ink/60">
+          <div className="mt-4 flex flex-wrap gap-2 border-t border-olive/10 pt-3">
             {data.attention.unverifiedMaterials > 0 && (
-              <li>• {n(data.attention.unverifiedMaterials)} مادة منشورة غير موثّقة بعد.</li>
+              <button
+                type="button"
+                onClick={() => onNavigate("content")}
+                className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100"
+              >
+                • {n(data.attention.unverifiedMaterials)} مادة غير موثّقة
+              </button>
             )}
             {data.attention.incompleteProfiles > 0 && (
-              <li>• {n(data.attention.incompleteProfiles)} عضو لم يكمل بياناته بعد.</li>
+              <button
+                type="button"
+                onClick={() => onNavigate("members")}
+                className="rounded-full bg-olive/7 px-3 py-1 text-xs font-bold text-olive-dark hover:bg-olive/15"
+              >
+                • {n(data.attention.incompleteProfiles)} عضو لم يكمل بياناته
+              </button>
             )}
-          </ul>
+          </div>
         )}
       </section>
 
@@ -181,57 +219,102 @@ export default function OverviewTab({
         </div>
       )}
 
-      {/* زيارات الموقع (للمالك فقط) */}
+      {/* 2) مؤشرات المنصة */}
+      <section>
+        <div className="mb-2.5 flex items-center justify-between px-1">
+          <h3 className="font-display text-lg font-bold text-olive-dark">
+            {scopeName ? `أرقام ${scopeName}` : "مؤشرات المنصة"}
+          </h3>
+          <button
+            type="button"
+            onClick={load}
+            disabled={loading}
+            className="rounded-xl border border-olive/10 bg-white px-3 py-1 text-xs font-black text-ink/55 hover:bg-olive/5 hover:text-olive-dark disabled:opacity-50"
+          >
+            {loading ? "جارٍ التحديث..." : "تحديث ↻"}
+          </button>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+          {loading && !data
+            ? Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="h-24 animate-pulse rounded-2xl border border-olive/10 bg-white" />
+              ))
+            : kpis.map((k) => {
+                const body = (
+                  <>
+                    <p className="text-xs font-black text-ink/45">{k.label}</p>
+                    <p className="mt-1 font-display text-3xl font-bold text-olive-dark">{n(k.value)}</p>
+                    {k.sub && <p className="mt-0.5 text-[11px] font-bold text-olive/70">{k.sub}</p>}
+                  </>
+                );
+                return k.tab ? (
+                  <button
+                    key={k.label}
+                    type="button"
+                    onClick={() => onNavigate(k.tab!)}
+                    className="rounded-2xl border border-olive/10 bg-white p-4 text-right shadow-card transition hover:-translate-y-0.5 hover:border-olive/25"
+                  >
+                    {body}
+                  </button>
+                ) : (
+                  <div key={k.label} className="rounded-2xl border border-olive/10 bg-white p-4 shadow-card">
+                    {body}
+                  </div>
+                );
+              })}
+        </div>
+      </section>
+
+      {/* 3) زيارات الموقع (للمالك فقط) */}
       {data?.visitsUnavailable && (
         <div className="rounded-2xl bg-amber-50 p-4 text-sm font-bold leading-6 text-amber-900">
           عدّاد الزيارات غير مفعّل بعد: شغّل ترحيل 2026-11-03-site-visits.sql في Supabase.
         </div>
       )}
       {data?.visits && (
-        <section className="rounded-[28px] border border-olive/10 bg-white p-5 shadow-card sm:p-6">
-          <div className="flex items-end justify-between gap-3">
+        <section className="rounded-[26px] border border-olive/10 bg-white p-5 shadow-card">
+          <div className="flex flex-wrap items-end justify-between gap-2">
             <div>
-              <p className="text-xs font-black tracking-[.16em] text-clay">VISITS</p>
-              <h2 className="mt-1 font-display text-2xl font-bold text-olive-dark">زيارات الموقع</h2>
+              <h3 className="font-display text-xl font-bold text-olive-dark">زيارات الموقع</h3>
+              <p className="text-xs text-ink/45">
+                زيارة واحدة لكل متصفح يوميًا (يتجدد العدّ منتصف الليل بتوقيت فلسطين)
+              </p>
             </div>
-            <p className="text-[11px] font-bold text-ink/40">
-              الزيارة = جلسة تصفح واحدة في اليوم، ويبدأ العدّ اليومي من الصفر عند منتصف الليل بتوقيت فلسطين
-            </p>
+            {data.visits.since && (
+              <span className="rounded-full bg-olive/7 px-3 py-1 text-[11px] font-bold text-ink/55">
+                منذ {new Date(data.visits.since + "T00:00:00").toLocaleDateString("ar")}
+              </span>
+            )}
           </div>
 
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
             <div className="rounded-2xl border border-olive/10 bg-[#fbfaf7] p-4">
               <p className="text-xs font-black text-ink/45">زيارات اليوم</p>
-              <p className="mt-1 font-display text-4xl font-bold text-olive-dark">{n(data.visits.today)}</p>
-              <p className="mt-1 text-[11px] font-bold text-olive/70">
+              <p className="mt-1 font-display text-3xl font-bold text-olive-dark">{n(data.visits.today)}</p>
+              <p className="mt-1 text-[11px] font-bold text-olive/75">
                 {n(data.visits.today_members)} أعضاء · {n(data.visits.today_guests)} زوار
               </p>
-              <p className="mt-0.5 text-[11px] font-bold text-ink/40">أمس: {n(data.visits.yesterday)}</p>
+              <p className="mt-0.5 text-[11px] text-ink/40">أمس: {n(data.visits.yesterday)}</p>
             </div>
             <div className="rounded-2xl border border-olive/10 bg-[#fbfaf7] p-4">
-              <p className="text-xs font-black text-ink/45">كل الزيارات</p>
-              <p className="mt-1 font-display text-4xl font-bold text-olive-dark">{n(data.visits.total)}</p>
-              <p className="mt-1 text-[11px] font-bold text-olive/70">
+              <p className="text-xs font-black text-ink/45">إجمالي الزيارات</p>
+              <p className="mt-1 font-display text-3xl font-bold text-olive-dark">{n(data.visits.total)}</p>
+              <p className="mt-1 text-[11px] font-bold text-olive/75">
                 {n(data.visits.total_members)} أعضاء · {n(data.visits.total_guests)} زوار
               </p>
-              {data.visits.since && (
-                <p className="mt-0.5 text-[11px] font-bold text-ink/40">
-                  منذ {new Date(data.visits.since + "T00:00:00").toLocaleDateString("ar")}
-                </p>
-              )}
             </div>
             <div className="rounded-2xl border border-olive/10 bg-[#fbfaf7] p-4">
               <p className="text-xs font-black text-ink/45">آخر 14 يومًا</p>
               {(() => {
                 const max = Math.max(1, ...data.visits.days.map((d) => d.visits));
                 return (
-                  <div className="mt-3 flex h-16 items-end gap-1" dir="ltr">
+                  <div className="mt-3 flex h-14 items-end gap-1" dir="ltr">
                     {data.visits.days.map((d) => (
                       <div
                         key={d.day}
                         title={`${d.day}: ${d.visits}`}
-                        className="flex-1 rounded-t bg-olive/70"
-                        style={{ height: `${Math.max(d.visits ? 6 : 2, Math.round((d.visits / max) * 100))}%` }}
+                        className="flex-1 rounded-t bg-olive/75 transition hover:bg-olive"
+                        style={{ height: `${Math.max(d.visits ? 8 : 3, Math.round((d.visits / max) * 100))}%` }}
                       />
                     ))}
                   </div>
@@ -242,45 +325,29 @@ export default function OverviewTab({
         </section>
       )}
 
-      {/* 2) مؤشرات */}
-      <section>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-display text-xl font-bold text-olive-dark">
-            {scopeName ? `أرقام ${scopeName}` : "أرقام المنصة"}
-          </h2>
-          <button type="button" onClick={load} className="text-xs font-black text-ink/45 hover:text-olive-dark">
-            {loading ? "جارٍ التحديث..." : "تحديث ↻"}
-          </button>
-        </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-          {loading && !data
-            ? Array.from({ length: 6 }).map((_, i) => (
-                <div key={i} className="h-24 animate-pulse rounded-2xl border border-olive/10 bg-white" />
-              ))
-            : kpis.map((k) => (
-                <div key={k.label} className="rounded-2xl border border-olive/10 bg-white p-4 shadow-card">
-                  <p className="text-xs font-black text-ink/45">{k.label}</p>
-                  <p className="mt-1 font-display text-3xl font-bold text-olive-dark">{n(k.value)}</p>
-                  {k.sub && <p className="mt-0.5 text-[11px] font-bold text-olive/70">{k.sub}</p>}
-                </div>
-              ))}
-        </div>
-      </section>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* 3) الأكثر تنزيلًا */}
-        <section className="rounded-[28px] border border-olive/10 bg-white p-5 shadow-card sm:p-6">
-          <h2 className="font-display text-xl font-bold text-olive-dark">الأكثر تنزيلًا</h2>
-          <div className="mt-4 space-y-2">
+      {/* 4) الأكثر تنزيلًا + آخر النشاط */}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <section className="rounded-[26px] border border-olive/10 bg-white p-5 shadow-card">
+          <div className="flex items-center justify-between">
+            <h3 className="font-display text-xl font-bold text-olive-dark">الأكثر تنزيلًا</h3>
+            <button
+              type="button"
+              onClick={() => onNavigate("content")}
+              className="text-xs font-black text-clay hover:underline"
+            >
+              إدارة المحتوى
+            </button>
+          </div>
+          <div className="mt-3.5 space-y-2">
             {(data?.topMaterials ?? []).map((m, i) => (
               <Link
                 key={m.id}
                 href={`/material/${m.id}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-3 rounded-2xl border border-olive/10 bg-[#fbfaf7] p-3 hover:bg-olive/5"
+                className="flex items-center gap-3 rounded-2xl border border-olive/10 bg-[#fbfaf7] p-3 transition hover:bg-olive/5"
               >
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-olive text-sm font-black text-parchment">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-olive text-xs font-black text-parchment">
                   {n(i + 1)}
                 </span>
                 <span className="min-w-0 flex-1">
@@ -301,10 +368,9 @@ export default function OverviewTab({
           </div>
         </section>
 
-        {/* 4) آخر النشاط */}
-        <section className="rounded-[28px] border border-olive/10 bg-white p-5 shadow-card sm:p-6">
+        <section className="rounded-[26px] border border-olive/10 bg-white p-5 shadow-card">
           <div className="flex items-center justify-between">
-            <h2 className="font-display text-xl font-bold text-olive-dark">آخر النشاط</h2>
+            <h3 className="font-display text-xl font-bold text-olive-dark">آخر النشاط</h3>
             <button
               type="button"
               onClick={() => onNavigate("log")}
@@ -313,15 +379,21 @@ export default function OverviewTab({
               عرض السجل كاملًا
             </button>
           </div>
-          <div className="mt-4 space-y-2">
-            {(data?.recentActivity ?? []).map((a) => (
+          <div className="mt-3.5 space-y-2">
+            {(data?.recentActivity ?? []).slice(0, 5).map((a) => (
               <div key={a.id} className="rounded-2xl border border-olive/10 bg-[#fbfaf7] p-3">
-                <p className="text-sm font-bold text-olive-dark">{a.actor_name || a.actor_email || "مستخدم محذوف"}</p>
-                <p className="mt-0.5 text-xs text-ink/55">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="truncate text-sm font-bold text-olive-dark">
+                    {a.actor_name || a.actor_email || "مستخدم محذوف"}
+                  </p>
+                  <span className="shrink-0 text-[11px] text-ink/35">
+                    {new Date(a.created_at).toLocaleDateString("ar")}
+                  </span>
+                </div>
+                <p className="mt-0.5 truncate text-xs text-ink/55">
                   {ACTIVITY_ACTION_LABELS[a.action] || a.action}
                   {a.title_ar ? ` · ${a.title_ar}` : ""}
                 </p>
-                <p className="mt-0.5 text-[11px] text-ink/35">{new Date(a.created_at).toLocaleString("ar")}</p>
               </div>
             ))}
             {data && data.recentActivity.length === 0 && (
@@ -333,12 +405,12 @@ export default function OverviewTab({
         </section>
       </div>
 
-      {/* 5) الأدوار + التخزين (للمسؤول العام فقط) */}
+      {/* 5) توزيع الأعضاء + التخزين وصحة Drive (للمسؤول العام والمالك) */}
       {data?.roles && (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <section className="rounded-[28px] border border-olive/10 bg-white p-5 shadow-card sm:p-6">
+        <div className="grid gap-5 lg:grid-cols-2">
+          <section className="rounded-[26px] border border-olive/10 bg-white p-5 shadow-card">
             <div className="flex items-center justify-between">
-              <h2 className="font-display text-xl font-bold text-olive-dark">توزيع الأعضاء</h2>
+              <h3 className="font-display text-xl font-bold text-olive-dark">توزيع الأعضاء</h3>
               <button
                 type="button"
                 onClick={() => onNavigate("members")}
@@ -355,7 +427,9 @@ export default function OverviewTab({
                   <div key={r}>
                     <div className="flex justify-between text-xs font-bold text-ink/60">
                       <span>{ROLE_LABELS[r]}</span>
-                      <span>{n(count)}</span>
+                      <span>
+                        {n(count)} ({pct}%)
+                      </span>
                     </div>
                     <div className="mt-1 h-2 overflow-hidden rounded-full bg-olive/10">
                       <div className="h-full rounded-full bg-olive" style={{ width: `${Math.max(pct, count ? 3 : 0)}%` }} />
@@ -366,21 +440,21 @@ export default function OverviewTab({
             </div>
           </section>
 
-          <section className="rounded-[28px] border border-olive/10 bg-white p-5 shadow-card sm:p-6">
-            <h2 className="font-display text-xl font-bold text-olive-dark">التخزين (Google Drive)</h2>
+          <section className="rounded-[26px] border border-olive/10 bg-white p-5 shadow-card">
+            <h3 className="font-display text-xl font-bold text-olive-dark">التخزين (Google Drive)</h3>
             {driveQuota ? (
               driveQuota.unavailableReason === "service_account" || driveQuota.unavailableReason === "drive_file_scope" ? (
-                <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm font-bold leading-6 text-amber-900">
+                <p className="mt-3 rounded-xl bg-amber-50 p-3 text-xs font-bold leading-6 text-amber-900">
                   لا يمكن قياس حصة المالك بأمان عبر صلاحية drive.file؛ لا يعني ظهور 0 B أن مساحة الرفع متاحة. فشل القياس لا يمنع الرفع.
                 </p>
               ) : (
-                <div className="mt-4">
+                <div className="mt-3">
                   <p className="text-sm font-bold text-olive-dark">
                     {formatBytes(driveQuota.usage)}
                     {driveQuota.limit ? ` من ${formatBytes(driveQuota.limit)}` : ""}
                   </p>
                   {driveQuota.percentUsed !== null && (
-                    <div className="mt-2 h-3 overflow-hidden rounded-full bg-olive/10">
+                    <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-olive/10">
                       <div
                         className={`h-full rounded-full ${driveQuota.isNearLimit ? "bg-red-500" : "bg-olive"}`}
                         style={{ width: `${Math.min(100, driveQuota.percentUsed)}%` }}
@@ -395,46 +469,44 @@ export default function OverviewTab({
                 </div>
               )
             ) : (
-              <p className="mt-4 text-sm text-ink/45">تعذر قراءة حصة التخزين حاليًا.</p>
+              <p className="mt-3 text-xs text-ink/45">اضغط الزر أدناه للتحقق من اتصال مجلد Google Drive.</p>
             )}
 
-            <div className="mt-5 border-t border-olive/10 pt-4">
+            <div className="mt-4 border-t border-olive/10 pt-4">
               <button
                 type="button"
                 onClick={runDriveCheck}
                 disabled={checkingDrive}
-                className="rounded-xl bg-olive px-4 py-2 text-xs font-black text-parchment disabled:opacity-50"
+                className="rounded-xl bg-olive px-4 py-2 text-xs font-black text-parchment transition hover:bg-olive-dark disabled:opacity-50"
               >
                 {checkingDrive ? "جارٍ الفحص..." : "فحص إعدادات الرفع إلى Drive"}
               </button>
               {driveCheck && (
                 <dl className="mt-3 space-y-1.5 text-xs text-ink/70" dir="rtl">
                   <div>
-                    <dt className="inline font-black">طريقة الدخول: </dt>
+                    <dt className="inline font-black">الوضع: </dt>
                     <dd className="inline">
-                      {driveCheck.mode === "split" ? "وضع منفصل: حساب الخدمة للقراءة والإدارة + OAuth للرفع" : driveCheck.mode === "oauth" ? "حساب Google (OAuth)" : driveCheck.mode === "service_account" ? "حساب خدمة (Service Account)" : driveCheck.mode}
+                      {driveCheck.mode === "split"
+                        ? "وضع منفصل: حساب الخدمة للقراءة والإدارة + OAuth للرفع"
+                        : driveCheck.mode === "oauth"
+                        ? "حساب Google (OAuth)"
+                        : driveCheck.mode === "service_account"
+                        ? "حساب خدمة (Service Account)"
+                        : driveCheck.mode}
                     </dd>
                   </div>
                   <div>
-                    <dt className="inline font-black">حساب OAuth / الرفع: </dt>
-                    <dd className="inline" dir="ltr">{driveCheck.accountEmail ?? "غير معروف"}</dd>
+                    <dt className="inline font-black">الحساب: </dt>
+                    <dd className="inline" dir="ltr">
+                      {driveCheck.accountEmail ?? "غير معروف"}
+                    </dd>
                   </div>
                   <div>
                     <dt className="inline font-black">المجلد: </dt>
                     <dd className="inline">{driveCheck.folderName ?? "غير ظاهر للحساب"}</dd>
                   </div>
-                  <div>
-                    <dt className="inline font-black">نوع التخزين: </dt>
-                    <dd className="inline">{driveCheck.inSharedDrive ? "Shared Drive" : "My Drive"}</dd>
-                  </div>
-                  {driveCheck.folderOwnerEmail && (
-                    <div>
-                      <dt className="inline font-black">مالك المجلد: </dt>
-                      <dd className="inline" dir="ltr">{driveCheck.folderOwnerEmail}</dd>
-                    </div>
-                  )}
                   <p
-                    className={`rounded-xl p-3 font-black ${
+                    className={`rounded-xl p-2.5 font-black ${
                       driveCheck.canWrite ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700"
                     }`}
                   >
@@ -442,29 +514,15 @@ export default function OverviewTab({
                       ? "✓ الحساب يملك صلاحية الكتابة في مجلد الموقع."
                       : `✗ ${driveCheck.error ?? "تعذر التأكد من الصلاحية"}`}
                   </p>
-                  {driveCheck.mode === "split" && (
-                    <p className="rounded-xl bg-blue-50 p-3 font-bold leading-6 text-blue-800">يُنشأ الملف بحساب OAuth في مجلد الرفع؛ مشاركة هذا المجلد مع حساب الخدمة بصلاحية محرر مطلوبة للتحقق والقراءة والإدارة.</p>
-                  )}
-                  {driveCheck.mode === "service_account" && !driveCheck.inSharedDrive && (
-                    <p className="rounded-xl bg-red-50 p-3 font-black leading-6 text-red-700">
-                      ⚠️ حساب الخدمة يستخدم مجلد My Drive، وليس Shared Drive. صلاحية الكتابة وحدها لا توفر
-                      مساحة تخزين لحساب الخدمة؛ استخدم OAuth لحساب شخصي أو انقل المجلد إلى Shared Drive.
-                    </p>
-                  )}
                   <p
-                    className={`rounded-xl p-3 font-black ${
+                    className={`rounded-xl p-2.5 font-black ${
                       driveCheck.publicEditAccess ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-800"
                     }`}
                   >
                     {driveCheck.publicEditAccess
-                      ? "⚠️ خطر: المجلد مفتوح للتعديل لأي شخص معه الرابط. غيّر «الوصول العام» إلى «مقيّد» أو «مشاهد» فورًا."
-                      : "✓ لا يوجد وصول عام بالتعديل على المجلد (الزوار يشاهدون الملفات فقط)."}
+                      ? "⚠️ خطر: المجلد مفتوح للتعديل لأي شخص معه الرابط."
+                      : "✓ لا يوجد وصول عام بالتعديل على المجلد."}
                   </p>
-                  {!driveCheck.canWrite && driveCheck.accountEmail && (
-                    <p className="font-bold text-ink/60">
-                      الحل: افتح المجلد في Google Drive ← «مشاركة» ← أضف <span dir="ltr">{driveCheck.accountEmail}</span> بصلاحية «محرر» (Editor).
-                    </p>
-                  )}
                 </dl>
               )}
             </div>
