@@ -31,6 +31,7 @@ export interface BotSearchResult {
   course_name: string;
   course_code: string | null;
   university_name: string;
+  courseUrl: string | null;
   materialUrl: string;
   directDownloadUrl: string;
 }
@@ -415,7 +416,7 @@ async function searchMaterialsInDb(
     .from("materials")
     .select(
       `id, title_ar, description_ar, type, academic_year,
-       courses:course_id!inner ( name_ar, code, universities:university_id ( name_ar ) )`
+       courses:course_id!inner ( id, university_id, name_ar, code, universities:university_id ( name_ar ) )`
     )
     .order("downloads_count", { ascending: false })
     .limit(18);
@@ -439,11 +440,17 @@ async function searchMaterialsInDb(
   const mapped = ((rows ?? []) as Array<Record<string, unknown>>)
     .map((r) => {
       const course = r.courses as {
+        id?: string;
+        university_id?: string;
         name_ar?: string;
         code?: string | null;
         universities?: { name_ar?: string } | null;
       } | null;
       const uniName = course?.universities?.name_ar ?? "";
+      const courseUrl =
+        course?.id && course?.university_id
+          ? `${cleanBase}/universities/${course.university_id}/${course.id}`
+          : null;
       return {
         item: {
           id: String(r.id),
@@ -453,6 +460,7 @@ async function searchMaterialsInDb(
           course_name: course?.name_ar ?? "",
           course_code: course?.code ?? null,
           university_name: uniName,
+          courseUrl,
           materialUrl: `${cleanBase}/material/${r.id}`,
           directDownloadUrl: `${cleanBase}/api/dl/${r.id}`,
         },
@@ -489,9 +497,34 @@ function formatDoctorsReply(
 }
 
 function formatMaterialsReply(results: BotSearchResult[], cleanBase: string): string {
-  const lines = [
-    `وجدتُ لك *${results.length}* مواد مطابقة في مكتبة *PUSH* 📚:\n`,
-  ];
+  const lines: string[] = [];
+
+  // إضافة رابط المساق (أو أبرز مساقين) في رأس القائمة
+  const seenCourseUrls = new Set<string>();
+  const topCourses: Array<{ label: string; url: string }> = [];
+  for (const item of results) {
+    if (!item.courseUrl || seenCourseUrls.has(item.courseUrl)) continue;
+    seenCourseUrls.add(item.courseUrl);
+    const codePart = item.course_code ? ` (${item.course_code})` : "";
+    const uniPart = item.university_name ? ` — ${item.university_name}` : "";
+    topCourses.push({
+      label: `${item.course_name}${codePart}${uniPart}`,
+      url: item.courseUrl,
+    });
+    if (topCourses.length >= 2) break;
+  }
+
+  if (topCourses.length === 1) {
+    lines.push(`📘 *رابط المساق:* ${topCourses[0].label}\n🔗 ${topCourses[0].url}\n`);
+  } else if (topCourses.length > 1) {
+    lines.push(
+      `📘 *روابط المساقات المطابقة:*\n` +
+        topCourses.map((c) => `• ${c.label}\n🔗 ${c.url}`).join("\n") +
+        "\n"
+    );
+  }
+
+  lines.push(`وجدتُ لك *${results.length}* مواد مطابقة في مكتبة *PUSH* 📚:\n`);
   results.forEach((item, index) => {
     const typeLabel = MATERIAL_TYPE_LABELS[item.type] || "ملف";
     const codePart = item.course_code ? ` (${item.course_code})` : "";
