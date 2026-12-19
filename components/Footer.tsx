@@ -71,6 +71,20 @@ export default function Footer() {
                   </li>
                 ))}
               </ul>
+              <div className="mt-3">
+                <a
+                  href="mailto:support@p-u-s-h-pal.com"
+                  aria-label="مراسلة دعم PUSH عبر البريد الإلكتروني"
+                  title="البريد الإلكتروني للدعم"
+                  className="inline-flex h-10 items-center gap-2 rounded-full bg-amber-400/15 px-4 text-sm font-bold text-amber-200 ring-1 ring-amber-400/40 transition hover:bg-amber-400/25 hover:text-white"
+                >
+                  <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                    <rect x="2.5" y="4.5" width="19" height="15" rx="2.5" />
+                    <path d="m3.5 6.5 8.5 6.5 8.5-6.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  <span dir="ltr">support@p-u-s-h-pal.com</span>
+                </a>
+              </div>
             </div>
           </div>
 
