@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { searchDoctors } from "@/lib/data";
+import { getDoctorsPage } from "@/lib/data";
 import DoctorFilters from "@/components/DoctorFilters";
 import DoctorGrid from "@/components/DoctorGrid";
 
@@ -23,15 +23,27 @@ interface Props {
   searchParams: Promise<{ q?: string; university?: string }>;
 }
 
+const INITIAL_LIMIT = 24;
+
 export default async function DoctorsPage({ searchParams: searchParamsPromise }: Props) {
   const searchParams = await searchParamsPromise;
-  let doctors: Awaited<ReturnType<typeof searchDoctors>> = [];
+  const q = searchParams.q?.trim() ?? "";
+  const universityId = searchParams.university?.trim() ?? "";
+
+  let initialDoctors: Awaited<ReturnType<typeof getDoctorsPage>>["items"] = [];
+  let initialTotal = 0;
   let errored = false;
+
   try {
-    doctors = await searchDoctors({
-      q: searchParams.q,
-      universityId: searchParams.university,
+    // جلب أول 24 دكتور فقط على الخادم لتفادي استهلاك المعالج (Cloudflare Error 1102)
+    const res = await getDoctorsPage({
+      q: q || undefined,
+      universityId: universityId || undefined,
+      offset: 0,
+      limit: INITIAL_LIMIT,
     });
+    initialDoctors = res.items;
+    initialTotal = res.total;
   } catch {
     errored = true;
   }
@@ -73,19 +85,14 @@ export default async function DoctorsPage({ searchParams: searchParamsPromise }:
           </div>
         )}
 
-        {!errored && doctors.length === 0 && (
-          <div className="mt-5 rounded-3xl border border-olive/10 bg-white p-12 text-center shadow-card">
-            <div className="mx-auto h-10 w-10 rounded-2xl bg-olive/8" />
-            <h2 className="mt-4 font-display text-2xl font-bold text-olive-dark">
-              لا توجد نتائج مطابقة
-            </h2>
-            <p className="mt-2 text-sm text-ink/50">
-              جرّب تعديل البحث أو إزالة الفلاتر، أو كن أول من يضيف هذا الدكتور.
-            </p>
-          </div>
+        {!errored && (
+          <DoctorGrid
+            initialDoctors={initialDoctors}
+            initialTotal={initialTotal}
+            query={q}
+            universityId={universityId}
+          />
         )}
-
-        {doctors.length > 0 && <DoctorGrid doctors={doctors} />}
       </div>
     </div>
   );

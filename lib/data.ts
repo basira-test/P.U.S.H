@@ -496,6 +496,68 @@ export async function searchDoctors(filters: DoctorFilters = {}): Promise<Doctor
   return docs;
 }
 
+export interface DoctorsPageResult {
+  items: Doctor[];
+  total: number;
+}
+
+/**
+ * جلب دفعة خفيفة من الدكاترة (24 في كل مرة) لتجنب تجاوز حد المعالج (Error 1102)
+ * في Cloudflare Workers Free Plan بدل تحميل وتسلسل 800+ دكتور دفعة واحدة على الخادم.
+ */
+export async function getDoctorsPage(
+  filters: DoctorFilters & { offset?: number; limit?: number } = {}
+): Promise<DoctorsPageResult> {
+  const offset = Math.max(0, filters.offset ?? 0);
+  const limit = Math.min(48, Math.max(1, filters.limit ?? 24));
+
+  if (isMockMode()) {
+    const all = await searchDoctors(filters);
+    return { items: all.slice(offset, offset + limit), total: all.length };
+  }
+
+  if (!isSupabaseLive()) {
+    throw new Error("لم يتم ضبط اتصال قاعدة البيانات (Supabase)");
+  }
+
+  const rawQ = filters.q?.trim() ?? "";
+
+  const execute = async (): Promise<DoctorsPageResult> => {
+    let query = supabase
+      .from("doctors")
+      .select(DOCTOR_SELECT, { count: "exact" })
+      .order("full_name", { ascending: true });
+
+    if (filters.universityId) query = query.eq("university_id", filters.universityId);
+
+    if (rawQ) {
+      const variants = buildArabicSearchVariants(rawQ).slice(0, 4);
+      if (variants.length > 0) {
+        const orClauses = variants
+          .flatMap((v) => [`full_name.ilike.%${v}%`, `email.ilike.%${v}%`])
+          .join(",");
+        query = query.or(orClauses);
+      }
+    }
+
+    const { data, count, error } = await query.range(offset, offset + limit - 1);
+    if (error) throw error;
+    return {
+      items: (data ?? []).map((r) => flattenDoctor(r as unknown as Record<string, unknown>)),
+      total: count ?? (data?.length ?? 0),
+    };
+  };
+
+  if (!rawQ) {
+    return withTtlCache(
+      `doctors:page:${filters.universityId ?? "all"}:${offset}:${limit}`,
+      TTL_5M,
+      execute
+    );
+  }
+  return execute();
+}
+
 export async function getDoctorsByCourse(universityId: string, courseName: string): Promise<Doctor[]> {
   try {
     const docs = await searchDoctors({ universityId });
