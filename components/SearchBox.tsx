@@ -130,7 +130,7 @@ export default function SearchBox({
       list.push({ key: `c:${c.id}`, href: `/universities/${c.university_id}/${c.id}` });
     }
     for (const m of materials) {
-      list.push({ key: `m:${m.id}`, href: `/materials/${m.id}` });
+      list.push({ key: `m:${m.id}`, href: `/material/${m.id}` });
     }
     for (const d of doctors) {
       list.push({ key: `d:${d.id}`, href: `/doctors?q=${encodeURIComponent(d.full_name)}` });
@@ -288,7 +288,7 @@ export default function SearchBox({
                 return (
                   <Link
                     key={m.id}
-                    href={`/materials/${m.id}`}
+                    href={`/material/${m.id}`}
                     prefetch={false}
                     onClick={() => setOpen(false)}
                     className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-right transition ${

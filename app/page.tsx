@@ -158,7 +158,7 @@ export default async function HomePage() {
         <section className="border-y border-olive/10 bg-[#eef1e9]/70">
           <div className="mx-auto max-w-7xl px-5 py-16 sm:px-8">
             <SectionHeading eyebrow="تصفّح حسب" title="اختر جامعتك">
-              <Link href="/universities" className="text-sm font-bold text-olive/60 hover:text-clay">
+              <Link prefetch={false} href="/universities" className="text-sm font-bold text-olive/60 hover:text-clay">
                 تصفح متسلسل ←
               </Link>
             </SectionHeading>

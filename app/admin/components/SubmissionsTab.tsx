@@ -330,6 +330,7 @@ export default function SubmissionsTab({ onReviewed }: { onReviewed?: () => void
 
                     {isVideo && x.youtube_id && !isPreviewOpen && (
                       <div className="mt-3 flex items-center gap-3">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={youtubeThumb(x.youtube_id)}
                           alt={x.title_ar}

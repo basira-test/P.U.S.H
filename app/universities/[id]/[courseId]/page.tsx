@@ -65,11 +65,11 @@ export default async function CourseMaterialsPage({
       <section className="border-b border-olive/10 bg-[#eef1e9]">
         <div className="mx-auto max-w-6xl px-5 py-10 sm:px-8">
           <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-olive/60">
-            <Link href="/universities" className="hover:text-clay">
+            <Link prefetch={false} href="/universities" className="hover:text-clay">
               الجامعات
             </Link>
             <span>/</span>
-            <Link href={`/universities/${university.id}`} className="hover:text-clay">
+            <Link prefetch={false} href={`/universities/${university.id}`} className="hover:text-clay">
               {university.name_ar}
             </Link>
           </div>
