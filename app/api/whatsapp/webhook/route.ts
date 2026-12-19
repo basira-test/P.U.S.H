@@ -16,7 +16,7 @@ function getSiteBaseUrl(req: NextRequest): string {
   return `${proto}://${host}`;
 }
 
-/** سر مشترك لاستدعاءات n8n/Make المباشرة (Authorization: Bearer ... أو x-bot-secret). */
+/** سر مشترك لاستدعاءات الجسر (Baileys على Render أو n8n/Make). */
 function hasValidBotSecret(req: NextRequest): boolean {
   const secret = process.env.WHATSAPP_BOT_SECRET;
   if (!secret) return false;
@@ -28,7 +28,6 @@ function hasValidBotSecret(req: NextRequest): boolean {
 
 /**
  * 1) التحقق من Webhook الخاص بـ Meta WhatsApp Cloud API (GET)
- * رمز التحقق إجباري من متغيرات البيئة (لا توجد قيمة افتراضية معروفة في الكود).
  */
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -39,7 +38,6 @@ export async function GET(req: NextRequest) {
   const verifyToken = process.env.WHATSAPP_VERIFY_TOKEN;
 
   if (verifyToken && mode === "subscribe" && token && safeEqual(token, verifyToken) && challenge) {
-    // نعيد الـ challenge كنص خام فقط (أرقام) حتى لا يُستغل كانعكاس HTML.
     const safeChallenge = challenge.replace(/[^\w-]/g, "").slice(0, 200);
     return new NextResponse(safeChallenge, { status: 200, headers: { "Content-Type": "text/plain" } });
   }
@@ -48,15 +46,11 @@ export async function GET(req: NextRequest) {
 }
 
 /**
- * 2) استقبال رسائل الطلاب من WhatsApp.
- *  - Meta Cloud API: يجب أن يحمل التوقيع X-Hub-Signature-256 الصحيح (WHATSAPP_APP_SECRET).
- *  - n8n / Make: يجب أن يحمل السر WHATSAPP_BOT_SECRET.
- * أي طلب بلا توثيق يُرفض؛ كان الويب هوك مفتوحًا فيمكن استهلاك مفتاح Gemini وإرسال رسائل
- * من رقم الموقع الرسمي إلى أي رقم عبر تزوير الحقل from.
+ * 2) استقبال رسائل الطلاب من WhatsApp (سواء من جسر Baileys على Render أو Meta Cloud API).
  */
 export async function POST(req: NextRequest) {
   const ip = getClientIp(req);
-  const limit = rateLimit(`wa:${ip}`, 60, 60_000);
+  const limit = rateLimit(`wa:${ip}`, 90, 60_000);
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
   const declared = Number(req.headers.get("content-length") ?? 0);
@@ -88,14 +82,26 @@ export async function POST(req: NextRequest) {
 
     const baseUrl = getSiteBaseUrl(req);
 
-    // الحالة أ: استدعاء مباشر من n8n أو Make.com ({ message: "ملخص دوائر 4106" }) — يتطلب السر المشترك
+    // الحالة أ: استدعاء مباشر من جسر Baileys (Render) أو n8n/Make
     if (botSecretOk && typeof body?.message === "string" && body.message.trim()) {
+      const senderKey =
+        typeof body?.sender === "string" && body.sender.trim()
+          ? body.sender.trim().slice(0, 40)
+          : ip;
+      const perSender = rateLimit(`wa-bridge:${senderKey}`, 15, 10 * 60 * 1000);
+      if (!perSender.ok) {
+        return NextResponse.json({
+          reply: "وصلت للحد المؤقت للرسائل، جرّب مجددًا بعد دقائق قليلة ⏳",
+          results: [],
+        });
+      }
+
       const message = body.message.trim().slice(0, MAX_MESSAGE_LENGTH);
       const { replyText, results } = await searchMaterialsForWhatsAppBot(message, baseUrl);
       return NextResponse.json({ reply: replyText, results });
     }
 
-    // الحالة ب: Webhook رسمي من Meta WhatsApp Cloud API — يتطلب التوقيع الصحيح
+    // الحالة ب: Webhook رسمي من Meta WhatsApp Cloud API
     if (!metaSignatureOk) {
       return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
     }
@@ -117,7 +123,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    // حد لكل رقم مرسل حتى لا يستهلك شخص واحد حصة Gemini
     const perSender = rateLimit(`wa-sender:${fromPhone}`, 15, 10 * 60 * 1000);
     if (!perSender.ok) return NextResponse.json({ ok: true });
 
@@ -143,7 +148,6 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // لا نُعيد نص الرد في الاستجابة لـ Meta (غير لازم).
     return NextResponse.json({ ok: true });
   } catch (err: unknown) {
     console.error("WhatsApp webhook error:", err instanceof Error ? err.message : err);
